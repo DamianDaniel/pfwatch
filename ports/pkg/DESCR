@@ -1,0 +1,15 @@
+pfwatch reads OpenBSD's pflog interface via BPF, parses each logged
+packet, and prints structured plain-text output to standard output.
+
+Unlike running tcpdump on pflog0, pfwatch aggregates traffic per source
+address, detects port scans and packet floods in a sliding time window,
+and emits [ALERT] lines when thresholds are exceeded.
+
+Output is plain ASCII, line-oriented, and pipe-safe. It runs on any
+terminal -- including serial consoles and dumb VT100s -- and integrates
+naturally with grep(1), logger(8), and mail(1).
+
+After opening /dev/bpf, pfwatch drops to minimal privileges with
+pledge(2) and unveil(2).
+
+https://github.com/Damiandaniel/pfwatch

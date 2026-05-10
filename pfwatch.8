@@ -1,0 +1,182 @@
+.\" $OpenBSD$
+.\"
+.\" Copyright (c) 2025 Damian Daniel <damian@danielovci.net>
+.\"
+.\" Permission to use, copy, modify, and distribute this software for any
+.\" purpose with or without fee is hereby granted, provided that the above
+.\" copyright notice and this permission notice appear in all copies.
+.\"
+.\" THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+.\" WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+.\" MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+.\" ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+.\" WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+.\" ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+.\" OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+.\"
+.Dd $Mdocdate$
+.Dt PFWATCH 8
+.Os
+.Sh NAME
+.Nm pfwatch
+.Nd real-time PF log analyzer and alerter
+.Sh SYNOPSIS
+.Nm pfwatch
+.Op Fl cq
+.Op Fl i Ar iface
+.Op Fl a Ar action
+.Op Fl p Ar proto
+.Op Fl s Ar secs
+.Sh DESCRIPTION
+.Nm
+reads the
+.Xr pflog 4
+interface via
+.Xr bpf 4 ,
+parses each logged packet, and prints structured plain-text output to
+standard output.
+.Pp
+Unlike
+.Xr tcpdump 8
+on
+.Pa pflog0 ,
+.Nm
+aggregates traffic per source address, detects port scans and packet
+floods in a configurable time window, and emits
+.Sy [ALERT]
+lines when thresholds are exceeded.
+Output is line-oriented and suitable for logging, piping to
+.Xr grep 1 ,
+or forwarding to
+.Xr syslog 3 .
+No terminal features beyond plain ASCII are required.
+.Pp
+.Nm
+requires read access to
+.Pa /dev/bpf
+and
+.Pa pflog0
+must be up:
+.Pp
+.Dl # ifconfig pflog0 up
+.Dl # doas pfwatch
+.Pp
+After opening
+.Pa /dev/bpf ,
+.Nm
+drops to minimal privileges using
+.Xr pledge 2
+and
+.Xr unveil 2 .
+.Pp
+The options are as follows:
+.Bl -tag -width Ds
+.It Fl a Ar action
+Display only packets matching
+.Ar action ,
+which must be
+.Cm block
+or
+.Cm pass .
+.It Fl c
+Enable ANSI colour output.
+Passed packets are printed in green, blocked in yellow, and alerts in red.
+Useful in interactive sessions; omit when piping.
+.It Fl i Ar iface
+Display only packets logged from
+.Ar iface
+(e.g.\&
+.Cm em0 ) .
+.It Fl p Ar proto
+Display only packets of the given protocol.
+Supported values:
+.Cm tcp ,
+.Cm udp ,
+.Cm icmp .
+.It Fl q
+Quiet mode: suppress per-packet lines and print only alerts and the
+periodic summary.
+Useful when combined with
+.Fl s .
+.It Fl s Ar secs
+Print a summary of counters every
+.Ar secs
+seconds and reset them.
+When this option is used, per-packet lines are suppressed unless
+.Fl q
+is not also set.
+A value of 0 (the default) disables periodic summaries and enables the
+live stream.
+.El
+.Sh DETECTION
+.Nm
+tracks each unique source address in a sliding window of
+.Sy 5
+seconds.
+.Pp
+.Bl -tag -width "Port scan"
+.It Port scan
+Triggered when a single source address contacts
+.Sy 8
+or more distinct destination ports within the window.
+.It Flood
+Triggered when a single source address sends
+.Sy 64
+or more packets within the window.
+.El
+.Pp
+Alerts are suppressed for
+.Sy 30
+seconds per source after firing to avoid log spam.
+.Sh FILES
+.Bl -tag -width "/dev/bpf"
+.It Pa /dev/bpf
+Berkeley Packet Filter device; used to attach to
+.Pa pflog0 .
+.El
+.Sh EXAMPLES
+Watch all PF-logged traffic in real time:
+.Pp
+.Dl # doas pfwatch
+.Pp
+Show only blocked TCP, with colour, on
+.Cm em0 :
+.Pp
+.Dl # doas pfwatch -c -a block -p tcp -i em0
+.Pp
+Silent mode: print a one-line summary every 60 seconds and alert on
+anomalies only:
+.Pp
+.Dl # doas pfwatch -q -s 60
+.Pp
+Feed into syslog:
+.Pp
+.Dl # doas pfwatch -q -s 30 | logger -t pfwatch
+.Pp
+Filter for a specific source with
+.Xr grep 1 :
+.Pp
+.Dl # doas pfwatch | grep 203.0.113.0
+.Sh SEE ALSO
+.Xr bpf 4 ,
+.Xr pflog 4 ,
+.Xr pf 4 ,
+.Xr pf.conf 5 ,
+.Xr tcpdump 8 ,
+.Xr pfctl 8
+.Sh AUTHORS
+.An Your Name Aq Mt you@example.com
+.Sh CAVEATS
+.Nm
+must be run as root or with
+.Xr doas 1
+because
+.Pa /dev/bpf
+requires elevated privileges.
+.Pp
+The source tracking table holds a maximum of 4096 entries; the oldest
+entry is evicted when the table is full.
+.Sh BUGS
+IPv6 extension headers beyond the first are not parsed; the protocol
+field may read as the extension header type rather than the final
+transport protocol.
